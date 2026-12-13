@@ -1,0 +1,771 @@
+/* =====================================================================
+   YYT 12·25 圣诞生日网站 — 交互控制与吃面滑块拼图
+   ===================================================================== */
+(function () {
+  const CFG = window.BIRTHDAY_CONFIG;
+  if (!CFG) return;
+
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- 全局状态 ----------
+  const state = {
+    unlockedGifts: new Set(),
+    currentQ: 0,
+    qSolved: [false, false, false],
+    gridPassed: false,
+    puzzlePassed: false,
+    audioUnlocked: false,
+    giftModalNextAction: null
+  };
+
+  // ---------- 1. 撒花礼花特效 (Canvas Confetti) ----------
+  const confettiCanvas = $("confettiCanvas");
+  const cCtx = confettiCanvas.getContext("2d");
+  let confettiPieces = [];
+  let confettiRaf = null;
+
+  function resizeConfetti() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    confettiCanvas.width = window.innerWidth * dpr;
+    confettiCanvas.height = window.innerHeight * dpr;
+    cCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resizeConfetti();
+  window.addEventListener("resize", resizeConfetti);
+
+  function launchConfetti(count = 75) {
+    const colors = ["#d4653b", "#f5cf72", "#3a7554", "#ff8ab4", "#64b5f6", "#fff6dd"];
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    for (let i = 0; i < count; i++) {
+      confettiPieces.push({
+        x: w * (0.15 + Math.random() * 0.7),
+        y: h * (0.2 + Math.random() * 0.25),
+        vx: (Math.random() - 0.5) * 11,
+        vy: -4 - Math.random() * 7,
+        size: 5 + Math.random() * 6,
+        rot: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 0.25,
+        color: colors[i % colors.length],
+        life: 1.0
+      });
+    }
+    if (!confettiRaf) tickConfetti();
+  }
+
+  function tickConfetti() {
+    cCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    confettiPieces = confettiPieces.filter((p) => p.life > 0.02);
+    for (const p of confettiPieces) {
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.28;
+      p.vx *= 0.99;
+      p.rot += p.vRot;
+      p.life -= 0.011;
+
+      cCtx.save();
+      cCtx.globalAlpha = Math.max(0, p.life);
+      cCtx.translate(p.x, p.y);
+      cCtx.rotate(p.rot);
+      cCtx.fillStyle = p.color;
+      cCtx.fillRect(-p.size / 2, -p.size / 3, p.size, p.size * 0.66);
+      cCtx.restore();
+    }
+    if (confettiPieces.length > 0) {
+      confettiRaf = requestAnimationFrame(tickConfetti);
+    } else {
+      confettiRaf = null;
+      cCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    }
+  }
+
+  // ---------- 2. 音频权限预解锁（兼容 iOS Safari / 微信内置浏览器） ----------
+  function primeAudioOnce() {
+    if (state.audioUnlocked) return;
+    const audio = $("bgmAudio");
+    if (!audio) return;
+    try {
+      audio.muted = true;
+      const p = audio.play();
+      if (p && typeof p.then === "function") {
+        p.then(() => {
+          audio.pause();
+          audio.currentTime = 0;
+          audio.muted = false;
+          state.audioUnlocked = true;
+        }).catch(() => {
+          audio.muted = false;
+        });
+      }
+    } catch (e) {
+      audio.muted = false;
+    }
+  }
+
+  // ---------- 3. 填充文案配置 ----------
+  function initTexts() {
+    $("lockStamp").textContent = CFG.lockScreen.stamp;
+    $("lockEyebrow").textContent = CFG.lockScreen.eyebrow;
+    $("lockTitle").textContent = CFG.lockScreen.title;
+    $("lockHint").textContent = CFG.lockScreen.hint;
+    $("unlockBtn").textContent = CFG.lockScreen.buttonText;
+    $("lockFooter").textContent = CFG.lockScreen.footerNote;
+    $("lockSuccessTitle").textContent = CFG.lockScreen.successTitle;
+    $("lockSuccessDesc").textContent = CFG.lockScreen.successDesc;
+
+    $("navTitle").textContent = CFG.hero.navTitle;
+    $("heroBadge").textContent = CFG.hero.badge;
+    $("heroTarget").textContent = CFG.hero.targetText;
+    $("heroHeadlineBlack").textContent = CFG.hero.headlineBlack;
+    $("heroHeadlineAccent").textContent = CFG.hero.headlineAccent;
+    $("heroIntro").textContent = CFG.hero.intro;
+    $("startFlowBtn").textContent = CFG.hero.startBtn;
+    $("heroSubNote").textContent = CFG.hero.subNote;
+
+    $("gridStepLabel").textContent = CFG.verifyGrid.stepLabel;
+    $("gridTitle").textContent = CFG.verifyGrid.title;
+    $("gridSideNote").textContent = CFG.verifyGrid.sideNote;
+    $("gridBoxHeader").textContent = CFG.verifyGrid.boxHeader;
+    $("gridTip").textContent = CFG.verifyGrid.tip;
+    $("verifyGridBtn").textContent = CFG.verifyGrid.btnIdle;
+
+    $("puzzleStepLabel").textContent = CFG.puzzle.stepLabel;
+    $("puzzleTitle").textContent = CFG.puzzle.title;
+    $("puzzleSideNote").textContent = CFG.puzzle.sideNote;
+    $("puzzleFeedback").textContent = CFG.puzzle.instruction;
+    $("puzzleFooterHint").textContent = CFG.puzzle.footerHint;
+
+    $("treeEyebrow").textContent = CFG.treeOverlay.eyebrow;
+    $("treeLine1").textContent = CFG.treeOverlay.line1;
+    $("treeLine2").textContent = CFG.treeOverlay.line2;
+    $("treeSub").textContent = CFG.treeOverlay.sub;
+    $("treeTagBottom").textContent = CFG.treeOverlay.bottomTag;
+    $("envBadgeText").textContent = CFG.treeOverlay.envelopeBadge;
+
+    $("letterHeader").textContent = CFG.letter.header;
+    $("letterSalutation").textContent = CFG.letter.salutation;
+    $("letterSignature").textContent = CFG.letter.signature;
+    $("letterDate").textContent = CFG.letter.date;
+    const bodyEl = $("letterBody");
+    bodyEl.innerHTML = "";
+    CFG.letter.paragraphs.forEach((txt) => {
+      const p = document.createElement("p");
+      p.textContent = txt;
+      bodyEl.appendChild(p);
+    });
+  }
+
+  // ---------- 4. 阶段 0：密码锁屏逻辑 ----------
+  const pinInput = $("pinInput");
+  const lockCard = $("lockCard");
+  const lockErrorMsg = $("lockErrorMsg");
+
+  pinInput.addEventListener("input", () => {
+    pinInput.value = pinInput.value.replace(/\D/g, "").slice(0, 4);
+    lockErrorMsg.textContent = "";
+  });
+
+  pinInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") handleUnlock();
+  });
+
+  $("unlockBtn").addEventListener("click", handleUnlock);
+
+  function handleUnlock() {
+    primeAudioOnce();
+    const val = pinInput.value.trim();
+    if (val === CFG.birthdayPassword) {
+      pinInput.blur();
+      $("lockFormState").classList.add("hidden");
+      $("lockSuccessState").classList.remove("hidden");
+      requestAnimationFrame(() => {
+        $("lockProgressBar").style.width = "100%";
+      });
+      setTimeout(() => {
+        $("lockOverlay").classList.add("fade-out");
+        $("mainApp").classList.remove("hidden");
+        setTimeout(() => {
+          $("lockOverlay").classList.add("hidden");
+        }, 460);
+      }, 1280);
+    } else {
+      lockCard.classList.remove("shake");
+      void lockCard.offsetWidth;
+      lockCard.classList.add("shake");
+      if (!val) {
+        lockErrorMsg.textContent = "还没输入密码呢！提示：圣诞节是哪天呀？";
+      } else if (val.length < 4) {
+        lockErrorMsg.textContent = "密码是 4 位数字哦（比如 12 月 25 日就是 1225）";
+      } else {
+        lockErrorMsg.textContent = "口令不对哦~ 再想想圣诞节寿星的生日日期！";
+      }
+    }
+  }
+
+  // ---------- 5. 顶部引导与步骤条 ----------
+  function updateStepPills(activeStep) {
+    for (let i = 1; i <= 4; i++) {
+      const pill = $("pill" + i);
+      pill.classList.remove("active", "done");
+      if (i < activeStep) pill.classList.add("done");
+      else if (i === activeStep) pill.classList.add("active");
+    }
+  }
+
+  $("startFlowBtn").addEventListener("click", () => {
+    primeAudioOnce();
+    $("stage1").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  // ---------- 6. 第一关：九选三照片验证 ----------
+  const selectedPhotoIds = new Set();
+
+  function buildPhotoGrid() {
+    const items = [
+      { id: "yyt-1", src: "assets/verify-1.jpg", isTarget: true },
+      { id: "decoy-1", src: "assets/decoy-1.png", isTarget: false },
+      { id: "yyt-2", src: "assets/verify-2.jpg", isTarget: true },
+      { id: "decoy-2", src: "assets/decoy-2.png", isTarget: false },
+      { id: "decoy-3", src: "assets/decoy-3.png", isTarget: false },
+      { id: "yyt-3", src: "assets/verify-3.jpg", isTarget: true },
+      { id: "decoy-4", src: "assets/decoy-4.png", isTarget: false },
+      { id: "decoy-5", src: "assets/decoy-5.png", isTarget: false },
+      { id: "decoy-6", src: "assets/decoy-6.png", isTarget: false }
+    ];
+    // 洗牌打乱（保证每次打开顺序自然）
+    for (let i = items.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [items[i], items[j]] = [items[j], items[i]];
+    }
+
+    const grid = $("photoGrid");
+    grid.innerHTML = "";
+    items.forEach((item) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "photo-tile";
+      btn.dataset.id = item.id;
+      btn.dataset.target = item.isTarget ? "1" : "0";
+      btn.innerHTML = `<img src="${item.src}" alt="候选照片" loading="lazy" /><span class="tile-check">✓</span>`;
+      btn.addEventListener("click", () => {
+        if (state.gridPassed) return;
+        $("gridFeedback").textContent = "";
+        $("gridFeedback").className = "feedback-msg";
+        if (selectedPhotoIds.has(item.id)) {
+          selectedPhotoIds.delete(item.id);
+          btn.classList.remove("selected");
+        } else {
+          selectedPhotoIds.add(item.id);
+          btn.classList.add("selected");
+        }
+      });
+      grid.appendChild(btn);
+    });
+  }
+
+  $("verifyGridBtn").addEventListener("click", () => {
+    primeAudioOnce();
+    if (state.gridPassed) return;
+
+    const tiles = Array.from(document.querySelectorAll("#photoGrid .photo-tile"));
+    const selectedTiles = tiles.filter((el) => selectedPhotoIds.has(el.dataset.id));
+    const wrongPicked = selectedTiles.some((el) => el.dataset.target !== "1");
+    const targetCount = selectedTiles.filter((el) => el.dataset.target === "1").length;
+    const fb = $("gridFeedback");
+
+    if (wrongPicked) {
+      fb.textContent = CFG.verifyGrid.failWrong;
+      fb.className = "feedback-msg error";
+      return;
+    }
+    if (targetCount < 3) {
+      fb.textContent = CFG.verifyGrid.failTooFew;
+      fb.className = "feedback-msg error";
+      return;
+    }
+
+    // 全部 3 张均选中
+    state.gridPassed = true;
+    fb.textContent = CFG.verifyGrid.successMsg;
+    fb.className = "feedback-msg success";
+    $("verifyGridBtn").textContent = CFG.verifyGrid.btnPassed;
+    $("verifyGridBtn").classList.add("passed");
+    launchConfetti(45);
+
+    // 解锁第二关
+    const stage2 = $("stage2");
+    stage2.classList.remove("stage-locked");
+    updateStepPills(2);
+    setTimeout(() => {
+      stage2.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 650);
+  });
+
+  // ---------- 7. 第二关：三道有奖问答 + 当场拆礼物 ----------
+  function renderGiftShelf() {
+    const shelf = $("giftShelfCards");
+    shelf.innerHTML = "";
+    CFG.questions.forEach((q, idx) => {
+      const unlocked = state.unlockedGifts.has(idx);
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = `gift-box-item ${unlocked ? "unlocked" : "locked"}`;
+      card.innerHTML = `
+        <span class="box-emoji">${unlocked ? "🎉" : "🎁"}</span>
+        <span class="box-name">礼物 ${idx + 1}</span>
+        <span class="box-sub">${unlocked ? "点击查看原图" : "答对第" + (idx + 1) + "题解锁"}</span>
+      `;
+      if (unlocked) {
+        card.addEventListener("click", () => openGiftModal(idx, false));
+      }
+      shelf.appendChild(card);
+    });
+    const count = state.unlockedGifts.size;
+    $("giftBagCount").textContent = `${count}/3`;
+    $("quizScore").textContent = `已获礼物 ${count} / 3`;
+  }
+
+  function renderQuestion(idx) {
+    state.currentQ = idx;
+    const q = CFG.questions[idx];
+    const isSolved = state.qSolved[idx];
+
+    $("quizTag").textContent = q.tag;
+    $("quizQuestion").textContent = q.question;
+
+    const photoWrap = $("quizPhotoWrap");
+    if (q.image) {
+      $("quizPhotoImg").src = q.image;
+      photoWrap.classList.remove("hidden");
+    } else {
+      photoWrap.classList.add("hidden");
+    }
+
+    const optWrap = $("quizOptions");
+    optWrap.innerHTML = "";
+    const fb = $("quizFeedback");
+    fb.textContent = isSolved ? q.correctFeedback : "";
+    fb.className = isSolved ? "feedback-msg success" : "feedback-msg";
+
+    q.options.forEach((optText, optIdx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "quiz-opt-btn";
+      if (isSolved && optIdx === q.correctIndex) {
+        btn.classList.add("correct");
+      }
+      btn.textContent = optText;
+      btn.addEventListener("click", () => handleOptionClick(idx, optIdx, btn));
+      optWrap.appendChild(btn);
+    });
+
+    const actions = $("quizActions");
+    if (isSolved) {
+      actions.classList.remove("hidden");
+      $("nextQuestionBtn").textContent =
+        idx < CFG.questions.length - 1 ? "继续下一题 →" : "前往终极吃面拼图 →";
+    } else {
+      actions.classList.add("hidden");
+    }
+  }
+
+  function handleOptionClick(qIdx, optIdx, btn) {
+    primeAudioOnce();
+    if (state.qSolved[qIdx]) return;
+    const q = CFG.questions[qIdx];
+    const fb = $("quizFeedback");
+
+    if (optIdx !== q.correctIndex) {
+      btn.classList.remove("wrong");
+      void btn.offsetWidth;
+      btn.classList.add("wrong");
+      fb.textContent = q.wrongFeedback;
+      fb.className = "feedback-msg error";
+      return;
+    }
+
+    // 答对：当场解锁礼物并撒花弹出礼物原图！
+    state.qSolved[qIdx] = true;
+    state.unlockedGifts.add(qIdx);
+    btn.classList.add("correct");
+    fb.textContent = q.correctFeedback;
+    fb.className = "feedback-msg success";
+    renderGiftShelf();
+    launchConfetti(85);
+
+    $("quizActions").classList.remove("hidden");
+    $("nextQuestionBtn").textContent =
+      qIdx < CFG.questions.length - 1 ? "继续下一题 →" : "前往终极吃面拼图 →";
+
+    setTimeout(() => {
+      openGiftModal(qIdx, true);
+    }, 320);
+  }
+
+  $("viewCurrentGiftBtn").addEventListener("click", () => {
+    openGiftModal(state.currentQ, false);
+  });
+
+  $("nextQuestionBtn").addEventListener("click", () => {
+    if (state.currentQ < CFG.questions.length - 1) {
+      renderQuestion(state.currentQ + 1);
+    } else {
+      unlockPuzzleStage();
+    }
+  });
+
+  function unlockPuzzleStage() {
+    const stage3 = $("stage3");
+    stage3.classList.remove("stage-locked");
+    updateStepPills(3);
+    setTimeout(() => {
+      stage3.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 200);
+  }
+
+  // ---------- 8. 礼物开箱弹窗 & 礼物收集包弹窗 ----------
+  function openGiftModal(giftIdx, autoAdvanceAfterClose) {
+    const q = CFG.questions[giftIdx];
+    const g = q.gift;
+    $("giftModalTitle").textContent = g.title;
+    $("giftModalVoucher").textContent = g.voucherTitle;
+    $("giftModalImg").src = g.image;
+    $("giftModalDesc").textContent = g.desc;
+
+    if (autoAdvanceAfterClose) {
+      $("giftModalConfirmBtn").textContent =
+        giftIdx < CFG.questions.length - 1 ? "收下礼物，进入下一题 →" : "3 份礼物集齐！前往吃面拼图 →";
+      state.giftModalNextAction = () => {
+        if (giftIdx < CFG.questions.length - 1) {
+          renderQuestion(giftIdx + 1);
+        } else {
+          unlockPuzzleStage();
+        }
+      };
+    } else {
+      $("giftModalConfirmBtn").textContent = "关闭 ✓";
+      state.giftModalNextAction = null;
+    }
+
+    $("giftModal").classList.remove("hidden");
+  }
+
+  function closeGiftModal() {
+    $("giftModal").classList.add("hidden");
+    if (typeof state.giftModalNextAction === "function") {
+      const fn = state.giftModalNextAction;
+      state.giftModalNextAction = null;
+      fn();
+    }
+  }
+
+  $("closeGiftModalBtn").addEventListener("click", closeGiftModal);
+  $("giftModalConfirmBtn").addEventListener("click", closeGiftModal);
+  $("giftModal").addEventListener("click", (e) => {
+    if (e.target === $("giftModal")) closeGiftModal();
+  });
+
+  function openBagModal() {
+    const list = $("bagList");
+    list.innerHTML = "";
+    if (state.unlockedGifts.size === 0) {
+      list.innerHTML = `<p style="color:#656259;font-size:14px;">还没有解锁礼物哦，快去回答问题把礼物装进来吧~</p>`;
+    } else {
+      CFG.questions.forEach((q, idx) => {
+        if (!state.unlockedGifts.has(idx)) return;
+        const div = document.createElement("div");
+        div.className = "bag-item";
+        div.innerHTML = `
+          <h4>${q.gift.title}</h4>
+          <img src="${q.gift.image}" alt="${q.gift.title}" />
+        `;
+        list.appendChild(div);
+      });
+    }
+    $("bagModal").classList.remove("hidden");
+  }
+
+  $("giftBagBtn").addEventListener("click", openBagModal);
+  $("treeBagBtn").addEventListener("click", openBagModal);
+  $("closeBagModalBtn").addEventListener("click", () => $("bagModal").classList.add("hidden"));
+  $("bagModal").addEventListener("click", (e) => {
+    if (e.target === $("bagModal")) $("bagModal").classList.add("hidden");
+  });
+
+  // ---------- 9. 第三关：吃乌冬面滑块拼图 ----------
+  const puzzleCanvas = $("puzzleCanvas");
+  const pCtx = puzzleCanvas.getContext("2d");
+  const sliderTrack = $("sliderTrack");
+  const sliderThumb = $("sliderThumb");
+  const sliderProgress = $("sliderProgress");
+
+  const puzzleImg = new Image();
+  let puzzleReady = false;
+  let sliderRatio = 0.0; // 0..1 映射滑块从左到右
+  let isDragging = false;
+  let dragMode = "thumb"; // 'thumb' or 'canvas'
+  let dragStartX = 0;
+  let dragStartRatio = 0;
+
+  // 原图裁剪视窗：完整保留人物、筷子、乌冬面碗与三盘寿司，避开最右边黑线
+  const CROP = { x: 0.0, y: 0.06, w: 0.88, h: 0.72 };
+  // 面碗中心在原图上的精确归一化坐标 (x:0.455, y:0.502) -> 映射到裁剪框内
+  const HOLE_CX = (0.455 - CROP.x) / CROP.w; // ~0.5170
+  const HOLE_CY = (0.502 - CROP.y) / CROP.h; // ~0.6139
+  const BOWL_RX = 0.138 / CROP.w;            // ~0.1568
+  const BOWL_RY_TOP = 0.044 / CROP.h;        // ~0.0611
+  const BOWL_RY_BOT = 0.088 / CROP.h;        // ~0.1222
+  const PIECE_MIN_CX = 0.175;
+  const PIECE_MAX_CX = 0.845;
+  const TARGET_RATIO = (HOLE_CX - PIECE_MIN_CX) / (PIECE_MAX_CX - PIECE_MIN_CX); // ~0.510
+
+  // 离屏缓存：底图与抠出的“那碗面”滑块贴图
+  const baseLayer = document.createElement("canvas");
+  const bowlLayer = document.createElement("canvas");
+  let boardW = 720;
+  let boardH = 785;
+
+  function traceBowlPath(ctx, cx, cy, rx, ryTop, ryBot) {
+    ctx.beginPath();
+    // 碗口上半椭圆弧（左 -> 上 -> 右）
+    ctx.ellipse(cx, cy - ryTop * 0.25, rx, ryTop, 0, Math.PI, 0, false);
+    // 碗身下半弧（右 -> 底部 -> 左）
+    ctx.bezierCurveTo(
+      cx + rx * 0.96, cy + ryBot * 0.78,
+      cx + rx * 0.45, cy + ryBot * 1.02,
+      cx, cy + ryBot * 1.02
+    );
+    ctx.bezierCurveTo(
+      cx - rx * 0.45, cy + ryBot * 1.02,
+      cx - rx * 0.96, cy + ryBot * 0.78,
+      cx - rx, cy - ryTop * 0.25
+    );
+    ctx.closePath();
+  }
+
+  function preparePuzzleLayers() {
+    const iw = puzzleImg.naturalWidth;
+    const ih = puzzleImg.naturalHeight;
+    const sx = CROP.x * iw;
+    const sy = CROP.y * ih;
+    const sw = CROP.w * iw;
+    const sh = CROP.h * ih;
+
+    boardW = 720;
+    boardH = Math.round(boardW * (sh / sw));
+    puzzleCanvas.width = boardW;
+    puzzleCanvas.height = boardH;
+
+    baseLayer.width = boardW;
+    baseLayer.height = boardH;
+    const bCtx = baseLayer.getContext("2d");
+    bCtx.drawImage(puzzleImg, sx, sy, sw, sh, 0, 0, boardW, boardH);
+
+    // 抠出单独的“那碗面”离屏画布
+    bowlLayer.width = boardW;
+    bowlLayer.height = boardH;
+    const pCtxOff = bowlLayer.getContext("2d");
+    const cx = HOLE_CX * boardW;
+    const cy = HOLE_CY * boardH;
+    const rx = BOWL_RX * boardW;
+    const ryTop = BOWL_RY_TOP * boardH;
+    const ryBot = BOWL_RY_BOT * boardH;
+
+    pCtxOff.save();
+    traceBowlPath(pCtxOff, cx, cy, rx, ryTop, ryBot);
+    pCtxOff.clip();
+    pCtxOff.drawImage(puzzleImg, sx, sy, sw, sh, 0, 0, boardW, boardH);
+    pCtxOff.restore();
+
+    // 在底图碗位绘制挖空阴影 + 提示虚线描边
+    bCtx.save();
+    traceBowlPath(bCtx, cx, cy, rx, ryTop, ryBot);
+    bCtx.fillStyle = "rgba(18, 22, 20, 0.72)";
+    bCtx.fill();
+    bCtx.lineWidth = 4;
+    bCtx.setLineDash([10, 7]);
+    bCtx.strokeStyle = "rgba(255, 224, 150, 0.95)";
+    bCtx.stroke();
+    bCtx.restore();
+
+    puzzleReady = true;
+    drawPuzzle();
+  }
+
+  function getPieceOffsetPx() {
+    const pieceCx = (PIECE_MIN_CX + sliderRatio * (PIECE_MAX_CX - PIECE_MIN_CX)) * boardW;
+    return pieceCx - HOLE_CX * boardW;
+  }
+
+  function drawPuzzle() {
+    if (!puzzleReady) return;
+    pCtx.clearRect(0, 0, boardW, boardH);
+    pCtx.drawImage(baseLayer, 0, 0);
+
+    const dx = getPieceOffsetPx();
+    const cx = HOLE_CX * boardW + dx;
+    const cy = HOLE_CY * boardH;
+    const rx = BOWL_RX * boardW;
+    const ryTop = BOWL_RY_TOP * boardH;
+    const ryBot = BOWL_RY_BOT * boardH;
+
+    pCtx.save();
+    pCtx.shadowColor = state.puzzlePassed ? "rgba(101, 193, 125, 0.9)" : "rgba(0, 0, 0, 0.62)";
+    pCtx.shadowBlur = state.puzzlePassed ? 24 : 18;
+    pCtx.shadowOffsetY = state.puzzlePassed ? 0 : 8;
+    pCtx.drawImage(bowlLayer, dx, 0);
+    pCtx.restore();
+
+    // 给“这碗面”加一圈细腻亮边，辨识度拉满
+    pCtx.save();
+    traceBowlPath(pCtx, cx, cy, rx, ryTop, ryBot);
+    pCtx.lineWidth = state.puzzlePassed ? 4.5 : 3.2;
+    pCtx.strokeStyle = state.puzzlePassed ? "#72e391" : "#fff1c7";
+    pCtx.stroke();
+    pCtx.restore();
+
+    // 同步下方滑块条位置
+    const trackW = sliderTrack.clientWidth || 220;
+    const thumbW = sliderThumb.offsetWidth || 54;
+    const maxPx = Math.max(1, trackW - thumbW);
+    sliderThumb.style.transform = `translate(${sliderRatio * maxPx}px, -50%)`;
+    sliderProgress.style.width = `${Math.round(sliderRatio * 100)}%`;
+  }
+
+  puzzleImg.onload = preparePuzzleLayers;
+  puzzleImg.src = CFG.puzzle.image;
+  window.addEventListener("resize", () => {
+    if (puzzleReady) drawPuzzle();
+  });
+
+  function setSliderRatio(r) {
+    sliderRatio = Math.max(0, Math.min(1, r));
+    drawPuzzle();
+  }
+
+  function finishDrag() {
+    if (!isDragging || state.puzzlePassed) return;
+    isDragging = false;
+    const errPx = Math.abs(getPieceOffsetPx());
+    const tolerance = boardW * 0.048; // ~34px on 720px canvas (about 4.8% width)
+
+    if (errPx <= tolerance) {
+      // 成功吸附归位！
+      state.puzzlePassed = true;
+      setSliderRatio(TARGET_RATIO);
+      sliderThumb.classList.add("done");
+      sliderThumb.textContent = "✓";
+      $("puzzleGlowRing").classList.remove("hidden");
+      $("puzzleFeedback").textContent = CFG.puzzle.successText;
+      $("puzzleFeedback").className = "feedback-msg success";
+      updateStepPills(4);
+      launchConfetti(90);
+
+      setTimeout(() => {
+        enterTreeStage();
+      }, 1150);
+    } else {
+      $("puzzleFeedback").textContent = "还差一点点对准碗口，再轻轻移一移~";
+      $("puzzleFeedback").className = "feedback-msg error";
+    }
+  }
+
+  // 滑块条拖动（Pointer Events）
+  sliderThumb.addEventListener("pointerdown", (e) => {
+    if (state.puzzlePassed) return;
+    primeAudioOnce();
+    isDragging = true;
+    dragMode = "thumb";
+    dragStartX = e.clientX;
+    dragStartRatio = sliderRatio;
+    sliderThumb.setPointerCapture(e.pointerId);
+    $("puzzleFeedback").textContent = CFG.puzzle.instruction;
+    $("puzzleFeedback").className = "feedback-msg puzzle-hint";
+  });
+
+  sliderThumb.addEventListener("pointermove", (e) => {
+    if (!isDragging || dragMode !== "thumb" || state.puzzlePassed) return;
+    const trackW = sliderTrack.clientWidth || 220;
+    const thumbW = sliderThumb.offsetWidth || 54;
+    const maxPx = Math.max(1, trackW - thumbW);
+    const deltaRatio = (e.clientX - dragStartX) / maxPx;
+    setSliderRatio(dragStartRatio + deltaRatio);
+  });
+
+  sliderThumb.addEventListener("pointerup", finishDrag);
+  sliderThumb.addEventListener("pointercancel", finishDrag);
+
+  // 直接按住画面中的“面碗”拖动
+  puzzleCanvas.addEventListener("pointerdown", (e) => {
+    if (state.puzzlePassed || !puzzleReady) return;
+    primeAudioOnce();
+    isDragging = true;
+    dragMode = "canvas";
+    dragStartX = e.clientX;
+    dragStartRatio = sliderRatio;
+    puzzleCanvas.setPointerCapture(e.pointerId);
+  });
+
+  puzzleCanvas.addEventListener("pointermove", (e) => {
+    if (!isDragging || dragMode !== "canvas" || state.puzzlePassed) return;
+    const rect = puzzleCanvas.getBoundingClientRect();
+    const spanPx = rect.width * (PIECE_MAX_CX - PIECE_MIN_CX);
+    const deltaRatio = (e.clientX - dragStartX) / Math.max(1, spanPx);
+    setSliderRatio(dragStartRatio + deltaRatio);
+  });
+
+  puzzleCanvas.addEventListener("pointerup", finishDrag);
+  puzzleCanvas.addEventListener("pointercancel", finishDrag);
+
+  // 键盘无障碍支持
+  sliderThumb.addEventListener("keydown", (e) => {
+    if (state.puzzlePassed) return;
+    if (e.key === "ArrowRight") setSliderRatio(sliderRatio + 0.04);
+    if (e.key === "ArrowLeft") setSliderRatio(sliderRatio - 0.04);
+    if (e.key === "Enter" || e.key === " ") finishDrag();
+  });
+
+  // ---------- 10. 进入 3D 粒子圣诞树 & 树上信封 ----------
+  function enterTreeStage() {
+    $("treeStage").classList.remove("hidden");
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
+    if (window.XmasTreeStage) {
+      window.XmasTreeStage.start();
+    }
+  }
+
+  // 点击树上的发光信封 -> 打开手写信
+  $("treeEnvelopeBtn").addEventListener("click", () => {
+    $("letterModal").classList.remove("hidden");
+  });
+
+  function closeLetterModal() {
+    $("letterModal").classList.add("hidden");
+  }
+  $("closeLetterBtn").addEventListener("click", closeLetterModal);
+  $("letterBackToTreeBtn").addEventListener("click", closeLetterModal);
+  $("letterModal").addEventListener("click", (e) => {
+    if (e.target === $("letterModal")) closeLetterModal();
+  });
+
+  $("treeReplayBtn").addEventListener("click", () => {
+    if (window.XmasTreeStage) {
+      window.XmasTreeStage.replay();
+    }
+  });
+
+  $("treeAudioBtn").addEventListener("click", () => {
+    if (window.XmasTreeStage) {
+      window.XmasTreeStage.toggleMute();
+    }
+  });
+
+  // ---------- 初始化 ----------
+  initTexts();
+  buildPhotoGrid();
+  renderGiftShelf();
+  renderQuestion(0);
+  updateStepPills(1);
+})();

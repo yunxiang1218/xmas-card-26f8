@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="format-detection" content="telephone=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>YYT 12·25 | 圣诞生日专属档案</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 全屏彩带撒花画布（答对拆礼物/拼图成功时触发） -->
+  <canvas id="confettiCanvas" aria-hidden="true"></canvas>
+
+  <!-- =========================================================
+       阶段 0：机密档案密码锁屏页
+       ========================================================= -->
+  <section id="lockOverlay" class="lock-overlay" aria-label="密码验证">
+    <div class="lock-bg-pattern" aria-hidden="true"></div>
+
+    <div id="lockCard" class="archive-card lock-card">
+      <!-- 未解锁状态 -->
+      <div id="lockFormState">
+        <div class="stamp-box" id="lockStamp">机密档案 · 仅限 YYT 本人</div>
+        <div class="lock-icon" aria-hidden="true">🔐</div>
+        <div class="eyebrow-tag" id="lockEyebrow">身份核验中 / 请提交圣诞生日口令</div>
+        <h1 class="lock-title" id="lockTitle">请输入档案密码</h1>
+        <p class="lock-hint" id="lockHint"></p>
+
+        <div class="pin-box-wrap">
+          <input
+            id="pinInput"
+            type="tel"
+            inputmode="numeric"
+            pattern="[0-9]*"
+            maxlength="4"
+            autocomplete="off"
+            placeholder="•  •  •  •"
+            aria-label="四位数字生日密码"
+          />
+        </div>
+
+        <p id="lockErrorMsg" class="lock-error" role="alert" aria-live="polite"></p>
+
+        <button id="unlockBtn" type="button" class="btn-solid btn-full">
+          验证身份 →
+        </button>
+
+        <div class="card-divider"></div>
+        <p class="lock-footer" id="lockFooter"></p>
+      </div>
+
+      <!-- 开锁成功加载过渡状态 -->
+      <div id="lockSuccessState" class="lock-success hidden">
+        <div class="lock-icon" aria-hidden="true">🔓</div>
+        <div class="stamp-box stamp-pass">身份验证通过</div>
+        <h2 class="success-title" id="lockSuccessTitle">恭喜开锁成功！</h2>
+        <p class="success-desc" id="lockSuccessDesc"></p>
+        <div class="progress-track">
+          <div id="lockProgressBar" class="progress-fill"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       主档案闯关流程区
+       ========================================================= -->
+  <div id="mainApp" class="main-app hidden">
+    <!-- Sticky 顶部导航栏 -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand-name" id="navTitle">YYT · 圣诞生日档案</div>
+        <div class="topbar-actions">
+          <button id="giftBagBtn" type="button" class="gift-bag-btn">
+            <span>🎁 礼物</span>
+            <span id="giftBagCount" class="gift-count">0/3</span>
+          </button>
+        </div>
+      </div>
+      <!-- 步骤进度条 -->
+      <div class="step-pills" aria-label="闯关进度">
+        <span id="pill1" class="step-pill active">1.图像验证</span>
+        <span id="pill2" class="step-pill">2.有奖问答</span>
+        <span id="pill3" class="step-pill">3.吃面拼图</span>
+        <span id="pill4" class="step-pill">4.星光圣诞树</span>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Hero 欢迎区 -->
+      <section class="hero-section">
+        <div class="skew-tag" id="heroBadge">身份验证中 / YYT专属通道</div>
+        <div class="eyebrow-tag" id="heroTarget">检测对象：YYT（疑似 12·25 圣诞寿星本人）</div>
+        <h2 class="hero-headline">
+          <span id="heroHeadlineBlack">请证明你是 YYT 本人，</span>
+          <span id="heroHeadlineAccent" class="accent-text">才能拆开为你准备的神秘礼物。</span>
+        </h2>
+        <p class="hero-intro" id="heroIntro"></p>
+        <button id="startFlowBtn" type="button" class="btn-solid">
+          开始本人验证 ↓
+        </button>
+        <p class="hero-subnote" id="heroSubNote"></p>
+      </section>
+
+      <!-- 关卡一：九选三本人图像验证 -->
+      <section id="stage1" class="stage-section">
+        <div class="stage-header-row">
+          <div>
+            <div class="eyebrow-tag" id="gridStepLabel">第一关 / 图像验证码</div>
+            <h3 class="stage-title" id="gridTitle"></h3>
+          </div>
+          <p class="stage-side-note" id="gridSideNote"></p>
+        </div>
+
+        <div class="paper-card captcha-card">
+          <div class="captcha-head">
+            <span class="captcha-check-icon">☑</span>
+            <span id="gridBoxHeader">选择所有 YYT 本人的照片</span>
+          </div>
+
+          <div id="photoGrid" class="photo-grid" role="group" aria-label="九宫格照片选择"></div>
+
+          <p class="captcha-tip" id="gridTip">选出全部 3 张本人照片后点击验证。</p>
+          <p id="gridFeedback" class="feedback-msg" role="status" aria-live="polite"></p>
+
+          <div class="btn-row">
+            <button id="verifyGridBtn" type="button" class="btn-solid">验证身份</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 关卡二：三道有奖问答（答对一题当场得一个礼物） -->
+      <section id="stage2" class="stage-section stage-locked">
+        <div class="stage-header-row">
+          <div>
+            <div class="eyebrow-tag">第二关 / YYT 默契识别系统</div>
+            <h3 class="stage-title">想解锁礼物可没那么简单…接招吧！</h3>
+          </div>
+          <div class="stamp-mini">检测中：答对即拆礼物</div>
+        </div>
+
+        <div class="paper-card quiz-card">
+          <div class="quiz-meta-row">
+            <span id="quizTag" class="quiz-tag">QUESTION 01 / 03</span>
+            <span id="quizScore" class="quiz-score">已获礼物 0 / 3</span>
+          </div>
+
+          <h4 id="quizQuestion" class="quiz-question"></h4>
+
+          <!-- 问题三配图（湖边合照） -->
+          <div id="quizPhotoWrap" class="quiz-photo-wrap hidden">
+            <img id="quizPhotoImg" src="" alt="问题配图" />
+          </div>
+
+          <div id="quizOptions" class="quiz-options"></div>
+
+          <p id="quizFeedback" class="feedback-msg" role="status" aria-live="polite"></p>
+
+          <div id="quizActions" class="quiz-actions hidden">
+            <button id="viewCurrentGiftBtn" type="button" class="btn-accent">🎁 查看刚获得的礼物</button>
+            <button id="nextQuestionBtn" type="button" class="btn-solid">继续下一题 →</button>
+          </div>
+        </div>
+
+        <!-- 已解锁礼物小柜（随时可点开查看完整原图） -->
+        <div class="gift-shelf">
+          <div class="gift-shelf-title">🎁 专属礼物收集进度（点击已解锁礼盒可随时查看）</div>
+          <div id="giftShelfCards" class="gift-shelf-grid"></div>
+        </div>
+      </section>
+
+      <!-- 关卡三（第四题）：吃乌冬面滑块拼图 -->
+      <section id="stage3" class="stage-section stage-locked">
+        <div class="stage-header-row">
+          <div>
+            <div class="eyebrow-tag" id="puzzleStepLabel">终极关卡 / 吃面滑块拼图</div>
+            <h3 class="stage-title" id="puzzleTitle"></h3>
+          </div>
+          <p class="stage-side-note" id="puzzleSideNote"></p>
+        </div>
+
+        <div class="paper-card puzzle-card">
+          <div id="puzzleBoardWrap" class="puzzle-board-wrap">
+            <canvas id="puzzleCanvas"></canvas>
+            <div id="puzzleGlowRing" class="puzzle-glow-ring hidden"></div>
+          </div>
+
+          <div class="slider-control-row">
+            <span class="slider-label">拖动面碗</span>
+            <div id="sliderTrack" class="slider-track">
+              <div id="sliderProgress" class="slider-progress"></div>
+              <div id="sliderThumb" class="slider-thumb" role="slider" tabindex="0" aria-label="拖动面碗拼图滑块">↔</div>
+            </div>
+          </div>
+
+          <p id="puzzleFeedback" class="feedback-msg puzzle-hint" role="status" aria-live="polite"></p>
+          <p class="puzzle-footer-note" id="puzzleFooterHint"></p>
+        </div>
+      </section>
+
+      <footer class="page-footer">
+        <p>© 友情有限公司 · 12·25 圣诞生日特别企划</p>
+      </footer>
+    </main>
+  </div>
+
+  <!-- =========================================================
+       礼物开箱大图弹窗（完整原图不裁剪）
+       ========================================================= -->
+  <div id="giftModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="giftModalTitle">
+    <div class="modal-card gift-modal-card">
+      <button id="closeGiftModalBtn" type="button" class="modal-close-btn" aria-label="关闭礼物弹窗">✕</button>
+      <div class="modal-scroll-body">
+        <div class="eyebrow-tag" id="giftModalBadge">🎉 恭喜解锁生日礼物</div>
+        <h3 id="giftModalTitle" class="modal-title"></h3>
+        <p id="giftModalVoucher" class="gift-voucher-banner"></p>
+        <div class="gift-original-img-wrap">
+          <img id="giftModalImg" src="" alt="礼物原图" />
+        </div>
+        <p id="giftModalDesc" class="gift-modal-desc"></p>
+      </div>
+      <div class="modal-footer-bar">
+        <button id="giftModalConfirmBtn" type="button" class="btn-solid btn-full">收下这份礼物并继续 ✓</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       礼物收集包总览弹窗（顶部胶囊点击打开）
+       ========================================================= -->
+  <div id="bagModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="bagModalTitle">
+    <div class="modal-card bag-modal-card">
+      <button id="closeBagModalBtn" type="button" class="modal-close-btn" aria-label="关闭礼物袋">✕</button>
+      <div class="modal-scroll-body">
+        <div class="eyebrow-tag">YYT 的圣诞生日战利品</div>
+        <h3 id="bagModalTitle" class="modal-title">已解锁的专属礼物</h3>
+        <div id="bagList" class="bag-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       阶段 4：全屏 3D 粒子星光圣诞树 + 树上信封
+       ========================================================= -->
+  <section id="treeStage" class="tree-stage hidden" aria-label="星光圣诞树动画">
+    <canvas id="glCanvas"></canvas>
+
+    <!-- 老旧设备无 WebGL2 时的兜底视频 -->
+    <video id="fallbackVideo" class="fallback-video hidden" preload="none" playsinline webkit-playsinline muted loop>
+      <source src="assets/tree-fallback.mp4" type="video/mp4" />
+    </video>
+
+    <!-- 圣诞树祝福文字叠加层 -->
+    <div id="treeOverlay" class="tree-overlay">
+      <div class="tree-title-block" id="treeTitleBlock">
+        <div class="tree-eyebrow" id="treeEyebrow">DEC 25 · MERRY XMAS & HAPPY BIRTHDAY</div>
+        <div class="tree-headline" id="treeLine1">祝 YYT</div>
+        <div class="tree-headline" id="treeLine2">生日快乐</div>
+        <div class="tree-rule" id="treeRule"></div>
+        <div class="tree-sub" id="treeSub">✦ 点击圣诞树上的信封，查收写给你的信 ✦</div>
+      </div>
+      <div class="tree-tag-bottom" id="treeTagBottom">FOR YYT · 12.25 CHRISTMAS BIRTHDAY EDITION</div>
+    </div>
+
+    <!-- 锚定在圣诞树枝头上的发光信封按钮 -->
+    <button id="treeEnvelopeBtn" type="button" class="tree-envelope-btn hidden" aria-label="点击打开圣诞树上的手写信">
+      <span class="env-halo" aria-hidden="true"></span>
+      <span class="env-card">
+        <span class="env-flap" aria-hidden="true"></span>
+        <span class="env-seal" aria-hidden="true">♥</span>
+      </span>
+      <span class="env-label" id="envBadgeText">点击拆信</span>
+    </button>
+
+    <!-- 底部极简毛玻璃控制条 -->
+    <div class="tree-controls">
+      <button id="treeBagBtn" type="button" class="tree-pill-btn">🎁 礼物 (3)</button>
+      <button id="treeReplayBtn" type="button" class="tree-pill-btn">↻ 重播</button>
+      <button id="treeAudioBtn" type="button" class="tree-pill-btn">🎵 音乐中</button>
+    </div>
+
+    <!-- 音频播放器 -->
+    <audio id="bgmAudio" preload="auto" playsinline>
+      <source src="assets/bgm.mp3" type="audio/mpeg" />
+    </audio>
+  </section>
+
+  <!-- =========================================================
+       手写信弹窗（点击圣诞树上的信封后弹出）
+       ========================================================= -->
+  <div id="letterModal" class="modal-backdrop letter-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="letterHeader">
+    <div class="letter-paper">
+      <button id="closeLetterBtn" type="button" class="modal-close-btn letter-close-btn" aria-label="关闭手写信">✕</button>
+      <div class="letter-scroll">
+        <div class="letter-wax-top" aria-hidden="true">✦ 12·25 圣诞来信 ✦</div>
+        <h3 id="letterHeader" class="letter-header"></h3>
+        <div class="letter-divider"></div>
+        <p id="letterSalutation" class="letter-salutation"></p>
+        <div id="letterBody" class="letter-body"></div>
+        <div class="letter-sign-block">
+          <p id="letterSignature" class="letter-signature"></p>
+          <p id="letterDate" class="letter-date"></p>
+        </div>
+      </div>
+      <div class="letter-bottom-actions">
+        <button id="letterBackToTreeBtn" type="button" class="btn-solid btn-full">收好信件，继续欣赏圣诞树 🎄</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="tree.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
