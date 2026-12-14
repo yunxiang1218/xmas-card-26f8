@@ -207,6 +207,7 @@
   function updateStepPills(activeStep) {
     for (let i = 1; i <= 4; i++) {
       const pill = $("pill" + i);
+      if (!pill) continue;
       pill.classList.remove("active", "done");
       if (i < activeStep) pill.classList.add("done");
       else if (i === activeStep) pill.classList.add("active");
@@ -224,14 +225,14 @@
   function buildPhotoGrid() {
     const items = [
       { id: "yyt-1", src: "assets/verify-1.jpg", isTarget: true },
-      { id: "decoy-1", src: "assets/decoy-1.png", isTarget: false },
+      { id: "decoy-1", src: "assets/decoy-1.jpg", isTarget: false },
       { id: "yyt-2", src: "assets/verify-2.jpg", isTarget: true },
-      { id: "decoy-2", src: "assets/decoy-2.png", isTarget: false },
-      { id: "decoy-3", src: "assets/decoy-3.png", isTarget: false },
+      { id: "decoy-2", src: "assets/decoy-2.jpg", isTarget: false },
+      { id: "decoy-3", src: "assets/decoy-3.jpg", isTarget: false },
       { id: "yyt-3", src: "assets/verify-3.jpg", isTarget: true },
-      { id: "decoy-4", src: "assets/decoy-4.png", isTarget: false },
-      { id: "decoy-5", src: "assets/decoy-5.png", isTarget: false },
-      { id: "decoy-6", src: "assets/decoy-6.png", isTarget: false }
+      { id: "decoy-4", src: "assets/decoy-4.jpg", isTarget: false },
+      { id: "decoy-5", src: "assets/decoy-5.jpg", isTarget: false },
+      { id: "decoy-6", src: "assets/decoy-6.jpg", isTarget: false }
     ];
     // 洗牌打乱（保证每次打开顺序自然）
     for (let i = items.length - 1; i > 0; i--) {
@@ -322,7 +323,8 @@
       shelf.appendChild(card);
     });
     const count = state.unlockedGifts.size;
-    $("giftBagCount").textContent = `${count}/3`;
+    const bagCountEl = $("giftBagCount");
+    if (bagCountEl) bagCountEl.textContent = `${count}/3`;
     $("quizScore").textContent = `已获礼物 ${count} / 3`;
   }
 
@@ -486,7 +488,8 @@
     $("bagModal").classList.remove("hidden");
   }
 
-  $("giftBagBtn").addEventListener("click", openBagModal);
+  const giftBagBtn = $("giftBagBtn");
+  if (giftBagBtn) giftBagBtn.addEventListener("click", openBagModal);
   $("treeBagBtn").addEventListener("click", openBagModal);
   $("closeBagModalBtn").addEventListener("click", () => $("bagModal").classList.add("hidden"));
   $("bagModal").addEventListener("click", (e) => {

@@ -27,6 +27,20 @@
   let currentElapsed = 0;
   let seekOffset = 0;
   let isMuted = false;
+  let bgmPlayCount = 0;
+  const BGM_MAX_PLAYS = 2;
+
+  if (audioEl) {
+    audioEl.addEventListener("ended", () => {
+      if (bgmPlayCount < BGM_MAX_PLAYS) {
+        bgmPlayCount += 1;
+        audioEl.currentTime = 0;
+        audioEl.play().catch(() => {});
+      } else if (audioBtn && !isMuted) {
+        audioBtn.textContent = "🎵 再听一遍";
+      }
+    });
+  }
 
   // WebGL 资源句柄
   let gl = null;
@@ -1790,8 +1804,12 @@
   function playAudio() {
     if (!audioEl) return;
     audioEl.loop = false;
+    bgmPlayCount = 1;
     audioEl.currentTime = Math.min(seekOffset, 17.5);
     audioEl.muted = isMuted;
+    if (audioBtn) {
+      audioBtn.textContent = isMuted ? "🔇 已静音" : "🎵 音乐中";
+    }
     audioEl.play().catch(() => {
       // 若浏览器拦截自动播放，更新按钮提示用户点一下即可开声音
       if (audioBtn) audioBtn.textContent = "🔇 点此开声音";
@@ -1829,10 +1847,15 @@
       }
     },
     toggleMute() {
+      if (audioEl && audioEl.ended && bgmPlayCount >= BGM_MAX_PLAYS) {
+        isMuted = false;
+        playAudio();
+        return;
+      }
       isMuted = !isMuted;
       if (audioEl) {
         audioEl.muted = isMuted;
-        if (!isMuted && audioEl.paused && currentElapsed < 18) {
+        if (!isMuted && audioEl.paused && bgmPlayCount <= BGM_MAX_PLAYS) {
           audioEl.play().catch(() => {});
         }
       }
