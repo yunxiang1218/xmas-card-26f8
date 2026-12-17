@@ -89,10 +89,10 @@ window.BIRTHDAY_CONFIG = {
       wrongFeedback: "差一点点！再想想最爱胡牌的是哪一种麻将，再选一次~",
       correctFeedback: "答对啦！红中转转麻将永远的神，第二份礼物到手！",
       gift: {
-        title: "礼物二 · The Green Party 霉豆腐抱枕",
-        voucherTitle: "凭此券找 sxm 兑换软萌陪躺搭子",
-        image: "assets/gift-2.jpg",
-        desc: "超软糯的毛绒小方枕，支持 24 小时陪躺！希望它替我一直陪着你，提升每一天的生活幸福感~"
+        title: "礼物二 · 宫蝶米菲兔珊瑚绒保暖斗篷睡袍",
+        voucherTitle: "凭此券找 sxm 兑换冬日暖暖战袍",
+        image: "assets/gift-2.png",
+        desc: "12 月 25 日出生的小寿星，冬天一定要穿得软乎乎、暖融融！换上米菲兔斗篷过个温暖自在的生日吧~"
       }
     },
     {
@@ -110,10 +110,10 @@ window.BIRTHDAY_CONFIG = {
       wrongFeedback: "不对哦~ 仔细看看背后的湖水和建筑，再猜一次吧！",
       correctFeedback: "宾果！就是梅溪湖！有湖光、有柳枝，还有一起笑得很好看的我们！",
       gift: {
-        title: "礼物三 · 宫蝶米菲兔珊瑚绒保暖斗篷睡袍",
-        voucherTitle: "凭此券找 sxm 兑换冬日暖暖战袍",
-        image: "assets/gift-3.png",
-        desc: "12 月 25 日出生的小寿星，冬天一定要穿得软乎乎、暖融融！换上米菲兔斗篷过个温暖自在的生日吧~"
+        title: "礼物三 · YSL 自由之水香水礼盒",
+        voucherTitle: "凭此券找 sxm 兑换专属香氛礼盒",
+        image: "assets/gift-3.jpg",
+        desc: "压轴礼物送上！YSL 自由之水香水配白色山茶花香薰，愿你新的一岁自由自在、闪闪发光，每天都被好闻的香气包围~"
       }
     }
   ],
