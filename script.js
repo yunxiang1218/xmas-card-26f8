@@ -823,7 +823,9 @@
     if (e.target === $("letterModal")) closeLetterModal();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeLetterModal();
+    if (e.key === "Escape" && !document.fullscreenElement && !document.webkitFullscreenElement) {
+      closeLetterModal();
+    }
   });
 
   $("treeReplayBtn").addEventListener("click", () => {
