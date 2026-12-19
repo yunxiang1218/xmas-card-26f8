@@ -144,6 +144,17 @@
     $("envBadgeText").textContent = CFG.treeOverlay.envelopeBadge;
 
     $("letterHeader").textContent = CFG.letter.header;
+    const letterVideoWrap = $("letterVideoWrap");
+    const letterVideo = $("letterVideo");
+    if (letterVideoWrap && letterVideo) {
+      if (CFG.letter.video) {
+        letterVideo.src = CFG.letter.video;
+        letterVideo.playsInline = true;
+        letterVideoWrap.classList.remove("hidden");
+      } else {
+        letterVideoWrap.classList.add("hidden");
+      }
+    }
     $("letterSalutation").textContent = CFG.letter.salutation;
     $("letterSignature").textContent = CFG.letter.signature;
     $("letterDate").textContent = CFG.letter.date;
@@ -730,27 +741,89 @@
   });
 
   // ---------- 10. 进入 3D 粒子圣诞树 & 树上信封 ----------
+  const letterVideo = $("letterVideo");
+  const letterVideoPlayBtn = $("letterVideoPlayBtn");
+
+  function playLetterVideo(restart) {
+    if (!letterVideo || !CFG.letter.video) return;
+    if (window.XmasTreeStage && typeof window.XmasTreeStage.pauseForVideo === "function") {
+      window.XmasTreeStage.pauseForVideo();
+    }
+    letterVideo.muted = false;
+    letterVideo.volume = 1.0;
+    if (restart) {
+      try {
+        letterVideo.currentTime = 0;
+      } catch (e) {}
+    }
+    if (letterVideoPlayBtn) letterVideoPlayBtn.classList.add("hidden");
+    const p = letterVideo.play();
+    if (p && typeof p.catch === "function") {
+      p.catch(() => {
+        if (letterVideoPlayBtn) letterVideoPlayBtn.classList.remove("hidden");
+      });
+    }
+  }
+
+  if (letterVideo) {
+    letterVideo.addEventListener("play", () => {
+      if (letterVideoPlayBtn) letterVideoPlayBtn.classList.add("hidden");
+      if (window.XmasTreeStage && typeof window.XmasTreeStage.pauseForVideo === "function") {
+        window.XmasTreeStage.pauseForVideo();
+      }
+    });
+  }
+
+  if (letterVideoPlayBtn) {
+    letterVideoPlayBtn.addEventListener("click", () => playLetterVideo(false));
+  }
+
   function enterTreeStage() {
     $("treeStage").classList.remove("hidden");
     document.documentElement.style.overflow = "hidden";
     document.body.style.overflow = "hidden";
+    if (letterVideo && CFG.letter.video) {
+      letterVideo.preload = "auto";
+      if (letterVideo.readyState === 0) letterVideo.load();
+    }
     if (window.XmasTreeStage) {
       window.XmasTreeStage.start();
     }
   }
 
-  // 点击树上的发光信封 -> 打开手写信
+  // 点击树上的发光信封 -> 暂停圣诞树 BGM 并竖屏内联播放彩蛋视频
   $("treeEnvelopeBtn").addEventListener("click", () => {
+    if (window.XmasTreeStage && typeof window.XmasTreeStage.pauseForVideo === "function") {
+      window.XmasTreeStage.pauseForVideo();
+    }
     $("letterModal").classList.remove("hidden");
+    const scrollEl = document.querySelector("#letterModal .letter-scroll");
+    if (scrollEl) scrollEl.scrollTop = 0;
+    playLetterVideo(true);
   });
 
   function closeLetterModal() {
-    $("letterModal").classList.add("hidden");
+    const modal = $("letterModal");
+    if (!modal || modal.classList.contains("hidden")) return;
+    if (letterVideo) {
+      letterVideo.pause();
+      try {
+        letterVideo.currentTime = 0;
+      } catch (e) {}
+    }
+    if (letterVideoPlayBtn) letterVideoPlayBtn.classList.add("hidden");
+    modal.classList.add("hidden");
+    if (window.XmasTreeStage && typeof window.XmasTreeStage.resumeAfterVideo === "function") {
+      window.XmasTreeStage.resumeAfterVideo();
+    }
   }
   $("closeLetterBtn").addEventListener("click", closeLetterModal);
   $("letterBackToTreeBtn").addEventListener("click", closeLetterModal);
   $("letterModal").addEventListener("click", (e) => {
     if (e.target === $("letterModal")) closeLetterModal();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeLetterModal();
   });
 
   $("treeReplayBtn").addEventListener("click", () => {

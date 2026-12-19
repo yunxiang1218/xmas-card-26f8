@@ -28,10 +28,13 @@
   let seekOffset = 0;
   let isMuted = false;
   let bgmPlayCount = 0;
+  let pausedByVideo = false;
+  let bgmSuppressed = false;
   const BGM_MAX_PLAYS = 2;
 
   if (audioEl) {
     audioEl.addEventListener("ended", () => {
+      if (bgmSuppressed) return;
       if (bgmPlayCount < BGM_MAX_PLAYS) {
         bgmPlayCount += 1;
         audioEl.currentTime = 0;
@@ -1803,6 +1806,8 @@
 
   function playAudio() {
     if (!audioEl) return;
+    pausedByVideo = false;
+    bgmSuppressed = false;
     audioEl.loop = false;
     bgmPlayCount = 1;
     audioEl.currentTime = Math.min(seekOffset, 17.5);
@@ -1846,7 +1851,30 @@
         audioEl.play().catch(() => {});
       }
     },
+    pauseForVideo() {
+      bgmSuppressed = true;
+      if (audioEl && !audioEl.paused && !audioEl.ended && !isMuted) {
+        pausedByVideo = true;
+        audioEl.pause();
+      }
+    },
+    resumeAfterVideo() {
+      bgmSuppressed = false;
+      if (pausedByVideo && audioEl && !isMuted && !audioEl.ended) {
+        pausedByVideo = false;
+        audioEl.play().catch(() => {
+          if (audioBtn) audioBtn.textContent = "🔇 点此开声音";
+        });
+        if (audioBtn) {
+          audioBtn.textContent = "🎵 音乐中";
+        }
+      } else {
+        pausedByVideo = false;
+      }
+    },
     toggleMute() {
+      pausedByVideo = false;
+      bgmSuppressed = false;
       if (audioEl && audioEl.ended && bgmPlayCount >= BGM_MAX_PLAYS) {
         isMuted = false;
         playAudio();

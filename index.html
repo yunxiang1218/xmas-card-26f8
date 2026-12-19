@@ -284,6 +284,23 @@
         <div class="letter-wax-top" aria-hidden="true">✦ 12·25 圣诞来信 ✦</div>
         <h3 id="letterHeader" class="letter-header"></h3>
         <div class="letter-divider"></div>
+        <div id="letterVideoWrap" class="letter-video-wrap hidden">
+          <video
+            id="letterVideo"
+            class="letter-video"
+            playsinline
+            webkit-playsinline="true"
+            x5-playsinline="true"
+            x5-video-player-fullscreen="false"
+            controls
+            controlslist="nofullscreen nodownload"
+            disablepictureinpicture
+            preload="metadata"
+          ></video>
+          <button id="letterVideoPlayBtn" type="button" class="letter-video-play-btn hidden" aria-label="播放圣诞彩蛋视频">
+            ▶ 点击播放视频
+          </button>
+        </div>
         <p id="letterSalutation" class="letter-salutation"></p>
         <div id="letterBody" class="letter-body"></div>
         <div class="letter-sign-block">
