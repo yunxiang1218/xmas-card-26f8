@@ -1817,9 +1817,33 @@
     if (audioBtn) {
       audioBtn.textContent = isMuted ? "🔇 已静音" : "🎵 音乐中";
     }
-    audioEl.play().catch(() => {
-      // 若浏览器拦截自动播放，更新按钮提示用户点一下即可开声音
-      if (audioBtn) audioBtn.textContent = "🔇 点此开声音";
+    const tryPlay = () => {
+      if (bgmSuppressed || isMuted) return Promise.resolve();
+      return audioEl.play().then(() => {
+        if (audioBtn) audioBtn.textContent = "🎵 音乐中";
+      });
+    };
+    tryPlay().catch(() => {
+      // 微信内置浏览器自动播放兜底：借助 WeixinJSBridge 触发播放
+      if (window.WeixinJSBridge && typeof window.WeixinJSBridge.invoke === "function") {
+        window.WeixinJSBridge.invoke("getNetworkType", {}, () => {
+          tryPlay().catch(() => {
+            if (audioBtn) audioBtn.textContent = "🔇 点此开声音";
+          });
+        });
+      } else {
+        if (audioBtn) audioBtn.textContent = "🔇 点此开声音";
+      }
+      // 兜底：若仍被拦截，轻触圣诞树画面任意处即可立刻恢复音乐
+      const stageEl = document.getElementById("treeStage");
+      if (stageEl) {
+        const onFirstTap = (ev) => {
+          if (ev.target && ev.target.closest && ev.target.closest("#treeEnvelopeBtn, #treeAudioBtn")) return;
+          stageEl.removeEventListener("pointerdown", onFirstTap);
+          tryPlay().catch(() => {});
+        };
+        stageEl.addEventListener("pointerdown", onFirstTap);
+      }
     });
   }
 

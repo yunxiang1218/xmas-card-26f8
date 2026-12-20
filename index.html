@@ -268,8 +268,9 @@
       <button id="treeAudioBtn" type="button" class="tree-pill-btn">🎵 音乐中</button>
     </div>
 
-    <!-- 音频播放器（进入后半段再预加载，避免首屏抢带宽） -->
-    <audio id="bgmAudio" preload="none" playsinline>
+    <!-- 音频播放器（优先国内加速镜像，自动兜底站内原文件；不调用 audio.load() 避免清空解锁状态） -->
+    <audio id="bgmAudio" preload="auto" playsinline>
+      <source src="https://cdn.jsdmirror.com/gh/yunxiang1218/xmas-card-26f8@bce6e45/assets/bgm.mp3" type="audio/mpeg" />
       <source src="assets/bgm.mp3" type="audio/mpeg" />
     </audio>
   </section>
