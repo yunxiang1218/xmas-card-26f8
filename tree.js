@@ -30,6 +30,8 @@
   let bgmPlayCount = 0;
   let pausedByVideo = false;
   let bgmSuppressed = false;
+  let renderPaused = false;
+  let renderPausedAt = 0;
   const BGM_MAX_PLAYS = 2;
 
   if (audioEl) {
@@ -1826,11 +1828,15 @@
       initWebGL();
       seekOffset = 0;
       animStartTime = 0;
+      renderPaused = false;
+      renderPausedAt = 0;
       if (rafId) cancelAnimationFrame(rafId);
       playAudio();
       rafId = requestAnimationFrame(loop);
     },
     replay() {
+      renderPaused = false;
+      renderPausedAt = 0;
       if (useFallbackVideo) {
         fallbackVideo.currentTime = 0;
         fallbackVideo.play().catch(() => {});
@@ -1838,6 +1844,7 @@
       seekOffset = 0;
       animStartTime = 0;
       playAudio();
+      if (!rafId) rafId = requestAnimationFrame(loop);
     },
     // 方便调试或跳过前奏直达任意秒数
     seek(sec) {
@@ -1857,9 +1864,34 @@
         pausedByVideo = true;
         audioEl.pause();
       }
+      // 播放视频时暂停底层 3D 粒子 WebGL 渲染，释放手机 GPU 避免视频掉帧卡顿
+      if (!renderPaused) {
+        renderPaused = true;
+        renderPausedAt = performance.now();
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        if (useFallbackVideo && fallbackVideo && !fallbackVideo.paused) {
+          fallbackVideo.pause();
+        }
+      }
     },
     resumeAfterVideo() {
       bgmSuppressed = false;
+      if (renderPaused) {
+        renderPaused = false;
+        if (animStartTime && renderPausedAt) {
+          animStartTime += performance.now() - renderPausedAt;
+        }
+        renderPausedAt = 0;
+        if (useFallbackVideo && fallbackVideo) {
+          fallbackVideo.play().catch(() => {});
+        }
+        if (!rafId) {
+          rafId = requestAnimationFrame(loop);
+        }
+      }
       if (pausedByVideo && audioEl && !isMuted && !audioEl.ended) {
         pausedByVideo = false;
         audioEl.play().catch(() => {

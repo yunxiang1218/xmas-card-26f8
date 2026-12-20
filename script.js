@@ -232,6 +232,23 @@
   let puzzleLoadStarted = false;
   let bgmPreloadStarted = false;
   let letterVideoAttached = false;
+  let letterVideoBlobUrl = null;
+  let letterVideoPrefetchPromise = null;
+  let letterVideoProgress = 0;
+
+  function updateVideoLoaderUI(pct) {
+    letterVideoProgress = Math.max(0, Math.min(100, Math.round(pct)));
+    const txt = $("letterVideoLoaderText");
+    const bar = $("letterVideoProgressFill");
+    if (txt) {
+      txt.textContent = letterVideoProgress > 0
+        ? `正在缓冲高清视频 ${letterVideoProgress}%…`
+        : "正在缓冲高清视频…";
+    }
+    if (bar) {
+      bar.style.width = `${letterVideoProgress}%`;
+    }
+  }
 
   function preloadImage(src) {
     if (!src) return Promise.resolve();
@@ -260,26 +277,91 @@
   }
 
   function ensureBgmPreloaded() {
-    if (bgmPreloadStarted) return;
+    if (bgmPreloadStarted) return Promise.resolve();
     bgmPreloadStarted = true;
     const audio = $("bgmAudio");
-    if (audio && audio.readyState === 0) {
-      audio.preload = "auto";
-      audio.load();
-    }
+    if (!audio || audio.readyState >= 3) return Promise.resolve();
+    audio.preload = "auto";
+    audio.load();
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        resolve();
+      };
+      audio.addEventListener("canplaythrough", finish, { once: true });
+      audio.addEventListener("error", finish, { once: true });
+      setTimeout(finish, 6000);
+    });
+  }
+
+  // 用 fetch 将整段原画视频静默预缓存进本地内存 Blob，绕过 iOS/微信 忽略 preload="auto" 的限制，播放全程零卡顿
+  function startLetterVideoPrefetch() {
+    if (!CFG.letter.video) return Promise.resolve(null);
+    if (letterVideoBlobUrl) return Promise.resolve(letterVideoBlobUrl);
+    if (letterVideoPrefetchPromise) return letterVideoPrefetchPromise;
+
+    letterVideoPrefetchPromise = (async () => {
+      try {
+        const res = await fetch(CFG.letter.video);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const total = Number(res.headers.get("content-length")) || 0;
+        let blob;
+
+        if (res.body && typeof res.body.getReader === "function") {
+          const reader = res.body.getReader();
+          const chunks = [];
+          let received = 0;
+          const estTotal = total || 1885000;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            received += value.byteLength;
+            updateVideoLoaderUI(Math.min(99, (received / estTotal) * 100));
+          }
+          blob = new Blob(chunks, { type: "video/mp4" });
+        } else {
+          blob = await res.blob();
+        }
+
+        letterVideoBlobUrl = URL.createObjectURL(blob);
+        updateVideoLoaderUI(100);
+        const vid = $("letterVideo");
+        if (vid && !letterVideoAttached) {
+          letterVideoAttached = true;
+          vid.src = letterVideoBlobUrl;
+          vid.playsInline = true;
+          vid.load();
+        }
+        return letterVideoBlobUrl;
+      } catch (err) {
+        letterVideoPrefetchPromise = null;
+        return null;
+      }
+    })();
+
+    return letterVideoPrefetchPromise;
   }
 
   function ensureLetterVideoAttached(preloadNow) {
     const vid = $("letterVideo");
     if (!vid || !CFG.letter.video) return;
-    if (!letterVideoAttached) {
+    if (letterVideoBlobUrl) {
+      if (vid.src !== letterVideoBlobUrl) {
+        letterVideoAttached = true;
+        vid.src = letterVideoBlobUrl;
+        vid.playsInline = true;
+      }
+      return;
+    }
+    if (preloadNow) {
+      startLetterVideoPrefetch();
+    } else if (!letterVideoAttached) {
       letterVideoAttached = true;
       vid.src = CFG.letter.video;
       vid.playsInline = true;
-    }
-    if (preloadNow && vid.readyState === 0) {
-      vid.preload = "auto";
-      vid.load();
     }
   }
 
@@ -339,7 +421,7 @@
       grid.appendChild(btn);
     });
 
-    // 九宫格加载完后，按闯关顺序静默预加载后续礼物图 -> 拼图 -> 音频 -> 视频
+    // 九宫格加载完后，按闯关顺序静默预加载：礼物图 -> 拼图 -> BGM -> 完整原画视频进本地内存
     Promise.all(gridPromises).then(async () => {
       const stage2Urls = [];
       CFG.questions.forEach((q) => {
@@ -349,7 +431,8 @@
       await preloadSequential(stage2Urls);
       await preloadImage(CFG.puzzle.image);
       ensurePuzzleLoaded();
-      ensureBgmPreloaded();
+      await ensureBgmPreloaded();
+      startLetterVideoPrefetch();
     });
   }
 
@@ -822,10 +905,11 @@
   // ---------- 10. 进入 3D 粒子圣诞树 & 树上信封 ----------
   const letterVideo = $("letterVideo");
   const letterVideoPlayBtn = $("letterVideoPlayBtn");
+  const letterVideoLoader = $("letterVideoLoader");
 
-  function playLetterVideo(restart) {
+  function startVideoPlaybackNow(restart) {
     if (!letterVideo || !CFG.letter.video) return;
-    ensureLetterVideoAttached(false);
+    if (letterVideoLoader) letterVideoLoader.classList.add("hidden");
     if (window.XmasTreeStage && typeof window.XmasTreeStage.pauseForVideo === "function") {
       window.XmasTreeStage.pauseForVideo();
     }
@@ -840,9 +924,45 @@
     const p = letterVideo.play();
     if (p && typeof p.catch === "function") {
       p.catch(() => {
-        if (letterVideoPlayBtn) letterVideoPlayBtn.classList.remove("hidden");
+        if (letterVideoPlayBtn) {
+          letterVideoPlayBtn.textContent = "▶ 视频已就绪，点击播放";
+          letterVideoPlayBtn.classList.remove("hidden");
+        }
       });
     }
+  }
+
+  function playLetterVideo(restart) {
+    if (!letterVideo || !CFG.letter.video) return;
+    if (window.XmasTreeStage && typeof window.XmasTreeStage.pauseForVideo === "function") {
+      window.XmasTreeStage.pauseForVideo();
+    }
+
+    // 如果整段视频已经缓存在本地内存 Blob 中，直接零延迟流畅播放
+    if (letterVideoBlobUrl) {
+      ensureLetterVideoAttached(false);
+      startVideoPlaybackNow(restart);
+      return;
+    }
+
+    // 若弱网下刚点开时还没缓冲完，短暂等待缓存至 100% 后本地播放，避免边下边播反复卡顿
+    if (letterVideoLoader) {
+      updateVideoLoaderUI(letterVideoProgress);
+      letterVideoLoader.classList.remove("hidden");
+    }
+    if (letterVideoPlayBtn) letterVideoPlayBtn.classList.add("hidden");
+
+    startLetterVideoPrefetch().then((blobUrl) => {
+      const modal = $("letterModal");
+      if (!modal || modal.classList.contains("hidden")) return;
+      if (blobUrl) {
+        ensureLetterVideoAttached(false);
+      } else {
+        // 兜底：若 fetch 失败则回退到普通直连播放
+        ensureLetterVideoAttached(false);
+      }
+      startVideoPlaybackNow(restart);
+    });
   }
 
   if (letterVideo) {
@@ -889,6 +1009,7 @@
         letterVideo.currentTime = 0;
       } catch (e) {}
     }
+    if (letterVideoLoader) letterVideoLoader.classList.add("hidden");
     if (letterVideoPlayBtn) letterVideoPlayBtn.classList.add("hidden");
     modal.classList.add("hidden");
     if (window.XmasTreeStage && typeof window.XmasTreeStage.resumeAfterVideo === "function") {
