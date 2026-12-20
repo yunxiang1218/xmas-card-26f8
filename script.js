@@ -145,11 +145,10 @@
 
     $("letterHeader").textContent = CFG.letter.header;
     const letterVideoWrap = $("letterVideoWrap");
-    const letterVideo = $("letterVideo");
-    if (letterVideoWrap && letterVideo) {
+    const letterVideoEl = $("letterVideo");
+    if (letterVideoWrap && letterVideoEl) {
       if (CFG.letter.video) {
-        letterVideo.src = CFG.letter.video;
-        letterVideo.playsInline = true;
+        letterVideoEl.playsInline = true;
         letterVideoWrap.classList.remove("hidden");
       } else {
         letterVideoWrap.classList.add("hidden");
@@ -184,7 +183,6 @@
   $("unlockBtn").addEventListener("click", handleUnlock);
 
   function handleUnlock() {
-    primeAudioOnce();
     const val = pinInput.value.trim();
     if (val === CFG.birthdayPassword) {
       pinInput.blur();
@@ -226,24 +224,79 @@
   }
 
   $("startFlowBtn").addEventListener("click", () => {
-    primeAudioOnce();
     $("stage1").scrollIntoView({ behavior: "smooth", block: "start" });
   });
+
+  // ---------- 5.5 分阶段顺序预加载（避免弱网多图并发争抢带宽） ----------
+  const preloadCache = new Map();
+  let puzzleLoadStarted = false;
+  let bgmPreloadStarted = false;
+  let letterVideoAttached = false;
+
+  function preloadImage(src) {
+    if (!src) return Promise.resolve();
+    if (preloadCache.has(src)) return preloadCache.get(src);
+    const p = new Promise((resolve) => {
+      const img = new Image();
+      img.decoding = "async";
+      img.onload = () => resolve(true);
+      img.onerror = () => resolve(false);
+      img.src = src;
+    });
+    preloadCache.set(src, p);
+    return p;
+  }
+
+  async function preloadSequential(urls) {
+    for (const url of urls) {
+      await preloadImage(url);
+    }
+  }
+
+  function ensurePuzzleLoaded() {
+    if (puzzleLoadStarted || !CFG.puzzle.image) return;
+    puzzleLoadStarted = true;
+    puzzleImg.src = CFG.puzzle.image;
+  }
+
+  function ensureBgmPreloaded() {
+    if (bgmPreloadStarted) return;
+    bgmPreloadStarted = true;
+    const audio = $("bgmAudio");
+    if (audio && audio.readyState === 0) {
+      audio.preload = "auto";
+      audio.load();
+    }
+  }
+
+  function ensureLetterVideoAttached(preloadNow) {
+    const vid = $("letterVideo");
+    if (!vid || !CFG.letter.video) return;
+    if (!letterVideoAttached) {
+      letterVideoAttached = true;
+      vid.src = CFG.letter.video;
+      vid.playsInline = true;
+    }
+    if (preloadNow && vid.readyState === 0) {
+      vid.preload = "auto";
+      vid.load();
+    }
+  }
 
   // ---------- 6. 第一关：九选三照片验证 ----------
   const selectedPhotoIds = new Set();
 
   function buildPhotoGrid() {
     const items = [
-      { id: "yyt-1", src: "assets/verify-1.jpg", isTarget: true },
-      { id: "decoy-1", src: "assets/decoy-1.jpg", isTarget: false },
-      { id: "yyt-2", src: "assets/verify-2.jpg", isTarget: true },
-      { id: "decoy-2", src: "assets/decoy-2.jpg", isTarget: false },
-      { id: "decoy-3", src: "assets/decoy-3.jpg", isTarget: false },
-      { id: "yyt-3", src: "assets/verify-3.jpg", isTarget: true },
-      { id: "decoy-4", src: "assets/decoy-4.jpg", isTarget: false },
-      { id: "decoy-5", src: "assets/decoy-5.jpg", isTarget: false },
-      { id: "decoy-6", src: "assets/decoy-6.jpg", isTarget: false }
+      { id: "yyt-1", src: "assets/verify-1.webp", isTarget: true },
+      { id: "decoy-1", src: "assets/decoy-1.webp", isTarget: false },
+      { id: "yyt-2", src: "assets/verify-2.webp", isTarget: true },
+      { id: "decoy-2", src: "assets/decoy-2.webp", isTarget: false },
+      { id: "decoy-3", src: "assets/decoy-3.webp", isTarget: false },
+      { id: "yyt-3", src: "assets/verify-3.webp", isTarget: true },
+      { id: "decoy-4", src: "assets/decoy-4.webp", isTarget: false },
+      { id: "decoy-5", src: "assets/decoy-5.webp", isTarget: false },
+      { id: "decoy-6", src: "assets/decoy-6.webp", isTarget: false }
     ];
     // 洗牌打乱（保证每次打开顺序自然）
     for (let i = items.length - 1; i > 0; i--) {
@@ -253,13 +306,24 @@
 
     const grid = $("photoGrid");
     grid.innerHTML = "";
+    const gridPromises = [];
     items.forEach((item) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "photo-tile";
       btn.dataset.id = item.id;
       btn.dataset.target = item.isTarget ? "1" : "0";
-      btn.innerHTML = `<img src="${item.src}" alt="候选照片" loading="lazy" /><span class="tile-check">✓</span>`;
+      btn.innerHTML = `<img src="${item.src}" alt="候选照片" decoding="async" /><span class="tile-check">✓</span>`;
+      const imgEl = btn.querySelector("img");
+      const markReady = () => btn.classList.add("img-ready");
+      if (imgEl.complete && imgEl.naturalWidth > 0) {
+        markReady();
+      } else {
+        imgEl.addEventListener("load", markReady, { once: true });
+        imgEl.addEventListener("error", markReady, { once: true });
+      }
+      // 锁屏期间即刻预加载九宫格缩略图（总计仅 ~86 KB），解开密码直接秒现
+      gridPromises.push(preloadImage(item.src));
       btn.addEventListener("click", () => {
         if (state.gridPassed) return;
         $("gridFeedback").textContent = "";
@@ -273,6 +337,19 @@
         }
       });
       grid.appendChild(btn);
+    });
+
+    // 九宫格加载完后，按闯关顺序静默预加载后续礼物图 -> 拼图 -> 音频 -> 视频
+    Promise.all(gridPromises).then(async () => {
+      const stage2Urls = [];
+      CFG.questions.forEach((q) => {
+        if (q.image) stage2Urls.push(q.image);
+        if (q.gift && q.gift.image) stage2Urls.push(q.gift.image);
+      });
+      await preloadSequential(stage2Urls);
+      await preloadImage(CFG.puzzle.image);
+      ensurePuzzleLoaded();
+      ensureBgmPreloaded();
     });
   }
 
@@ -429,6 +506,9 @@
   });
 
   function unlockPuzzleStage() {
+    ensurePuzzleLoaded();
+    ensureBgmPreloaded();
+    ensureLetterVideoAttached(true);
     const stage3 = $("stage3");
     stage3.classList.remove("stage-locked");
     updateStepPills(3);
@@ -648,7 +728,6 @@
   }
 
   puzzleImg.onload = preparePuzzleLayers;
-  puzzleImg.src = CFG.puzzle.image;
   window.addEventListener("resize", () => {
     if (puzzleReady) drawPuzzle();
   });
@@ -746,6 +825,7 @@
 
   function playLetterVideo(restart) {
     if (!letterVideo || !CFG.letter.video) return;
+    ensureLetterVideoAttached(false);
     if (window.XmasTreeStage && typeof window.XmasTreeStage.pauseForVideo === "function") {
       window.XmasTreeStage.pauseForVideo();
     }
@@ -782,10 +862,8 @@
     $("treeStage").classList.remove("hidden");
     document.documentElement.style.overflow = "hidden";
     document.body.style.overflow = "hidden";
-    if (letterVideo && CFG.letter.video) {
-      letterVideo.preload = "auto";
-      if (letterVideo.readyState === 0) letterVideo.load();
-    }
+    ensureBgmPreloaded();
+    ensureLetterVideoAttached(true);
     if (window.XmasTreeStage) {
       window.XmasTreeStage.start();
     }

@@ -70,7 +70,7 @@ window.BIRTHDAY_CONFIG = {
       gift: {
         title: "礼物一 · 德芙圣诞雪花巧克力礼盒",
         voucherTitle: "凭此券找 sxm 兑换专属圣诞礼物",
-        image: "assets/gift-1.jpg",
+        image: "assets/gift-1.webp",
         desc: "限定雪花礼盒装的心形巧克力，愿你新的一岁每天都像拆开第一颗巧克力一样甜甜蜜蜜！"
       }
     },
@@ -91,7 +91,7 @@ window.BIRTHDAY_CONFIG = {
       gift: {
         title: "礼物二 · 宫蝶米菲兔珊瑚绒保暖斗篷睡袍",
         voucherTitle: "凭此券找 sxm 兑换冬日暖暖战袍",
-        image: "assets/gift-2.png",
+        image: "assets/gift-2.webp",
         desc: "12 月 25 日出生的小寿星，冬天一定要穿得软乎乎、暖融融！换上米菲兔斗篷过个温暖自在的生日吧~"
       }
     },
@@ -99,7 +99,7 @@ window.BIRTHDAY_CONFIG = {
       id: "q3",
       tag: "QUESTION 03 / 03",
       question: "这张照片是yyt和sxm在哪里玩？",
-      image: "assets/quiz-photo.jpg",
+      image: "assets/quiz-photo.webp",
       options: [
         "A. 梅溪湖",
         "B. 后湖",
@@ -112,7 +112,7 @@ window.BIRTHDAY_CONFIG = {
       gift: {
         title: "礼物三 · YSL 自由之水香水礼盒",
         voucherTitle: "凭此券找 sxm 兑换专属香氛礼盒",
-        image: "assets/gift-3.jpg",
+        image: "assets/gift-3.webp",
         desc: "压轴礼物送上！YSL 自由之水香水配白色山茶花香薰，愿你新的一岁自由自在、闪闪发光，每天都被好闻的香气包围~"
       }
     }
@@ -123,7 +123,7 @@ window.BIRTHDAY_CONFIG = {
     stepLabel: "终极关卡 / 吃面滑块拼图",
     title: "吃完这碗乌冬面，\n点亮你的圣诞星河",
     sideNote: "拖动这碗正在吃的乌冬面，\n让它严丝合缝回到原位。",
-    image: "assets/puzzle-noodle.jpg",
+    image: "assets/puzzle-noodle.webp",
     instruction: "按住下面滑块或直接拖动图中的面碗，放回缺口处。",
     successText: "拼图成功！正在为你点亮 12·25 星光圣诞树……",
     footerHint: "拼图完成后将自动进入 3D 粒子圣诞树惊喜动画（记得调高手机音量哦 🎵）"

@@ -268,8 +268,8 @@
       <button id="treeAudioBtn" type="button" class="tree-pill-btn">🎵 音乐中</button>
     </div>
 
-    <!-- 音频播放器 -->
-    <audio id="bgmAudio" preload="auto" playsinline>
+    <!-- 音频播放器（进入后半段再预加载，避免首屏抢带宽） -->
+    <audio id="bgmAudio" preload="none" playsinline>
       <source src="assets/bgm.mp3" type="audio/mpeg" />
     </audio>
   </section>
@@ -294,7 +294,7 @@
             controls
             controlslist="nodownload"
             disablepictureinpicture
-            preload="metadata"
+            preload="none"
           ></video>
           <button id="letterVideoPlayBtn" type="button" class="letter-video-play-btn hidden" aria-label="播放圣诞彩蛋视频">
             ▶ 点击播放视频

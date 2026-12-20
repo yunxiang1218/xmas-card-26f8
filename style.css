@@ -513,10 +513,22 @@ html, body {
   aspect-ratio: 1 / 1;
   overflow: hidden;
   border: 2.5px solid #e6dfd1;
-  background: #eee7d9;
+  background: linear-gradient(110deg, #ece5d6 30%, #f6f1e6 50%, #ece5d6 70%);
+  background-size: 200% 100%;
+  animation: tileShimmer 1.4s ease-in-out infinite;
   cursor: pointer;
   padding: 0;
   transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.photo-tile.img-ready {
+  background: #eee7d9;
+  animation: none;
+}
+
+@keyframes tileShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
 }
 
 .photo-tile:active {
@@ -529,6 +541,12 @@ html, body {
   object-fit: cover;
   object-position: center 22%;
   display: block;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+}
+
+.photo-tile.img-ready img {
+  opacity: 1;
 }
 
 .photo-tile .tile-check {
