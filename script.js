@@ -240,33 +240,37 @@
     $("stage1").scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
-  // ---------- 5.5 分阶段顺序预加载 + 多镜像加速原画视频缓存 ----------
+  // ---------- 5.5 国内多镜像加速 + 自动兜底 + 分阶段预加载 ----------
   const preloadCache = new Map();
+  const resolvedAssetUrl = new Map();
   let puzzleLoadStarted = false;
   let letterVideoAttached = false;
   let letterVideoBlobUrl = null;
   let letterVideoPrefetchPromise = null;
   let letterVideoProgress = 0;
 
-  // 国内优选镜像优先（锁定 bce6e45 不可变原画版本），不可用或限速时自动无缝切换并兜底站内原文件
-  const VIDEO_ASSET_COMMIT = "bce6e45";
+  // 锁定 bce6e45 不可变资源版本：优先走国内加速镜像，任意节点失败或卡顿时自动切备用镜像并兜底站内原文件
+  const ASSET_COMMIT = "bce6e45";
   const VIDEO_EXPECTED_MIN_BYTES = 1500000;
+  const IS_LOCAL_DEV =
+    window.location.protocol === "file:" ||
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1";
+
+  function getAssetCandidates(relPath) {
+    if (!relPath) return [];
+    if (IS_LOCAL_DEV || /^https?:\/\//i.test(relPath)) return [relPath];
+    const cleanPath = relPath.replace(/^\.?\//, "");
+    return [
+      `https://cdn.jsdmirror.com/gh/yunxiang1218/xmas-card-26f8@${ASSET_COMMIT}/${cleanPath}`,
+      `https://gcore.jsdelivr.net/gh/yunxiang1218/xmas-card-26f8@${ASSET_COMMIT}/${cleanPath}`,
+      `https://fastly.jsdelivr.net/gh/yunxiang1218/xmas-card-26f8@${ASSET_COMMIT}/${cleanPath}`,
+      relPath
+    ];
+  }
 
   function getVideoCandidateUrls() {
-    const localUrl = CFG.letter.video;
-    if (!localUrl) return [];
-    const host = window.location.hostname;
-    const isLocalDev =
-      window.location.protocol === "file:" ||
-      host === "localhost" ||
-      host === "127.0.0.1";
-    if (isLocalDev) return [localUrl];
-    return [
-      `https://cdn.jsdmirror.com/gh/yunxiang1218/xmas-card-26f8@${VIDEO_ASSET_COMMIT}/assets/letter-video.mp4`,
-      `https://gcore.jsdelivr.net/gh/yunxiang1218/xmas-card-26f8@${VIDEO_ASSET_COMMIT}/assets/letter-video.mp4`,
-      `https://fastly.jsdelivr.net/gh/yunxiang1218/xmas-card-26f8@${VIDEO_ASSET_COMMIT}/assets/letter-video.mp4`,
-      localUrl
-    ];
+    return getAssetCandidates(CFG.letter.video);
   }
 
   function updateVideoLoaderUI(pct) {
@@ -283,17 +287,97 @@
     }
   }
 
-  function preloadImage(src) {
-    if (!src) return Promise.resolve();
-    if (preloadCache.has(src)) return preloadCache.get(src);
-    const p = new Promise((resolve) => {
-      const img = new Image();
-      img.decoding = "async";
-      img.onload = () => resolve(true);
-      img.onerror = () => resolve(false);
-      img.src = src;
+  // 给任意 <img> / Image 绑定多镜像自动切换与超时救援（支持 canvas crossOrigin）
+  function loadImgWithFallback(imgEl, relPath, options) {
+    const opts = options || {};
+    const candidates = resolvedAssetUrl.has(relPath)
+      ? [resolvedAssetUrl.get(relPath), ...getAssetCandidates(relPath).filter((u) => u !== resolvedAssetUrl.get(relPath))]
+      : getAssetCandidates(relPath);
+    if (!candidates.length) return Promise.resolve(false);
+
+    const token = String((Number(imgEl.dataset ? imgEl.dataset.loadToken : 0) || 0) + 1);
+    if (imgEl.dataset) imgEl.dataset.loadToken = token;
+
+    return new Promise((resolve) => {
+      let idx = 0;
+      let timer = null;
+      let finished = false;
+
+      const isStale = () => imgEl.dataset && imgEl.dataset.loadToken !== token;
+      const clearWatchdog = () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      };
+
+      const done = (ok) => {
+        if (finished) return;
+        finished = true;
+        clearWatchdog();
+        imgEl.onload = null;
+        imgEl.onerror = null;
+        if (ok && typeof opts.onSuccess === "function" && !isStale()) {
+          opts.onSuccess(imgEl);
+        }
+        resolve(ok);
+      };
+
+      const tryNext = () => {
+        if (finished || isStale()) {
+          done(false);
+          return;
+        }
+        if (idx >= candidates.length) {
+          done(false);
+          return;
+        }
+        const url = candidates[idx];
+        const isLast = idx === candidates.length - 1;
+        idx += 1;
+
+        clearWatchdog();
+        if (opts.crossOrigin) {
+          imgEl.crossOrigin = isLast ? null : "anonymous";
+        }
+
+        imgEl.onload = () => {
+          if (isStale()) return;
+          if (imgEl.naturalWidth > 0) {
+            resolvedAssetUrl.set(relPath, url);
+            done(true);
+          } else {
+            tryNext();
+          }
+        };
+        imgEl.onerror = () => {
+          if (isStale()) return;
+          tryNext();
+        };
+
+        if (!isLast) {
+          // 若当前镜像 5 秒内未完成加载，自动无缝切下一条镜像
+          timer = setTimeout(() => {
+            if (!finished && !isStale() && !(imgEl.complete && imgEl.naturalWidth > 0)) {
+              tryNext();
+            }
+          }, 5000);
+        }
+
+        imgEl.src = url;
+      };
+
+      tryNext();
     });
-    preloadCache.set(src, p);
+  }
+
+  function preloadImage(relPath) {
+    if (!relPath) return Promise.resolve(false);
+    if (preloadCache.has(relPath)) return preloadCache.get(relPath);
+    const img = new Image();
+    img.decoding = "async";
+    const p = loadImgWithFallback(img, relPath);
+    preloadCache.set(relPath, p);
     return p;
   }
 
@@ -306,7 +390,19 @@
   function ensurePuzzleLoaded() {
     if (puzzleLoadStarted || !CFG.puzzle.image) return;
     puzzleLoadStarted = true;
-    puzzleImg.src = CFG.puzzle.image;
+    loadImgWithFallback(puzzleImg, CFG.puzzle.image, {
+      crossOrigin: true,
+      onSuccess: () => {
+        try {
+          preparePuzzleLayers();
+        } catch (e) {
+          // 极端跨域异常兜底：直接切站内同源原图重绘
+          puzzleImg.crossOrigin = null;
+          puzzleImg.onload = preparePuzzleLayers;
+          puzzleImg.src = CFG.puzzle.image;
+        }
+      }
+    });
   }
 
   async function fetchVideoFromUrl(url, enforceSpeedWatchdog) {
@@ -445,17 +541,15 @@
       btn.className = "photo-tile";
       btn.dataset.id = item.id;
       btn.dataset.target = item.isTarget ? "1" : "0";
-      btn.innerHTML = `<img src="${item.src}" alt="候选照片" decoding="async" /><span class="tile-check">✓</span>`;
+      btn.innerHTML = `<img alt="候选照片" decoding="async" /><span class="tile-check">✓</span>`;
       const imgEl = btn.querySelector("img");
-      const markReady = () => btn.classList.add("img-ready");
-      if (imgEl.complete && imgEl.naturalWidth > 0) {
-        markReady();
-      } else {
-        imgEl.addEventListener("load", markReady, { once: true });
-        imgEl.addEventListener("error", markReady, { once: true });
-      }
-      // 锁屏期间即刻预加载九宫格缩略图（总计仅 ~86 KB），解开密码直接秒现
-      gridPromises.push(preloadImage(item.src));
+      const p = loadImgWithFallback(imgEl, item.src, {
+        onSuccess: () => btn.classList.add("img-ready")
+      }).then((ok) => {
+        if (!ok) btn.classList.add("img-ready");
+        return ok;
+      });
+      gridPromises.push(p);
       btn.addEventListener("click", () => {
         if (state.gridPassed) return;
         $("gridFeedback").textContent = "";
@@ -471,19 +565,18 @@
       grid.appendChild(btn);
     });
 
-    // 九宫格加载完后：
-    // 1) 并行通过独立的国内高速镜像域名静默预缓存原画视频进本地内存（不抢 GitHub Pages 图片带宽）
-    // 2) 站内顺序预加载礼物图与拼图
+    // 九宫格（共仅 86 KB）全部通过国内高速镜像加载完后：
+    // 1) 立即加载吃面拼图 + 顺序预加载礼物图（总计仅 331 KB，避免第三关出现灰框）
+    // 2) 全部图片就绪后，再静默通过国内镜像把 1.8 MB 原画视频缓存进本地内存
     Promise.all(gridPromises).then(async () => {
-      startLetterVideoPrefetch();
+      ensurePuzzleLoaded();
       const stage2Urls = [];
       CFG.questions.forEach((q) => {
         if (q.image) stage2Urls.push(q.image);
         if (q.gift && q.gift.image) stage2Urls.push(q.gift.image);
       });
       await preloadSequential(stage2Urls);
-      await preloadImage(CFG.puzzle.image);
-      ensurePuzzleLoaded();
+      startLetterVideoPrefetch();
     });
   }
 
@@ -560,7 +653,7 @@
 
     const photoWrap = $("quizPhotoWrap");
     if (q.image) {
-      $("quizPhotoImg").src = q.image;
+      loadImgWithFallback($("quizPhotoImg"), q.image);
       photoWrap.classList.remove("hidden");
     } else {
       photoWrap.classList.add("hidden");
@@ -656,7 +749,7 @@
     const g = q.gift;
     $("giftModalTitle").textContent = g.title;
     $("giftModalVoucher").textContent = g.voucherTitle;
-    $("giftModalImg").src = g.image;
+    loadImgWithFallback($("giftModalImg"), g.image);
     $("giftModalDesc").textContent = g.desc;
 
     if (autoAdvanceAfterClose) {
@@ -702,10 +795,8 @@
         if (!state.unlockedGifts.has(idx)) return;
         const div = document.createElement("div");
         div.className = "bag-item";
-        div.innerHTML = `
-          <h4>${q.gift.title}</h4>
-          <img src="${q.gift.image}" alt="${q.gift.title}" />
-        `;
+        div.innerHTML = `<h4>${q.gift.title}</h4><img alt="${q.gift.title}" />`;
+        loadImgWithFallback(div.querySelector("img"), q.gift.image);
         list.appendChild(div);
       });
     }
@@ -860,7 +951,6 @@
     sliderProgress.style.width = `${Math.round(sliderRatio * 100)}%`;
   }
 
-  puzzleImg.onload = preparePuzzleLayers;
   window.addEventListener("resize", () => {
     if (puzzleReady) drawPuzzle();
   });

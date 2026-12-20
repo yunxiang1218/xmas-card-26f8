@@ -541,12 +541,6 @@ html, body {
   object-fit: cover;
   object-position: center 22%;
   display: block;
-  opacity: 0;
-  transition: opacity 0.22s ease;
-}
-
-.photo-tile.img-ready img {
-  opacity: 1;
 }
 
 .photo-tile .tile-check {
